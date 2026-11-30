@@ -91,7 +91,9 @@ export const DibujoPlan: React.FC<DibujoPlanProps> = ({ lineas, zona, caras, onS
         />
       </div>
       {capturar.length > 0 && (
-        <div aria-hidden style={{ position: 'fixed', left: -10000, top: 0, width: 800 }}>
+        // Inerte: las copias para el PDF no reciben foco ni las lee el lector de pantalla.
+        // React 18 no conoce el atributo «inert»; con la cadena vacía queda presente en el DOM.
+        <div aria-hidden {...{ inert: '' }} style={{ position: 'fixed', left: -10000, top: 0, width: 800 }}>
           {capturar.map((d) => (
             <div key={d} data-captura-pdf={d}>
               <Odontograma denticion={d} zonasPintadas={zonasPintadas} carasPintadas={carasPintadas} />

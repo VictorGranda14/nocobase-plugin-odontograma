@@ -76,3 +76,26 @@ test('el PDF incluye un odontograma por cada dentición con prestaciones', async
   expect(hojas).toBe(2);
   expect(conAmbas.match(/\/I\d+ Do/g).length).toBe(IMAGENES_MEMBRETE * hojas + 2);
 });
+
+test('mientras se genera el PDF, la copia del dibujo fuera de pantalla no recibe foco', async ({ page, request }) => {
+  const resina = await prestacion(request, 'Resina');
+  const plan = await crearPlan(request);
+  await crearFicha(request, { plan });
+  await crearLinea(request, plan, resina, '16', 35000);
+
+  // La copia existe solo un instante: se anota, al aparecer, si queda dentro de un contenedor inerte.
+  await page.addInitScript(() => {
+    window.__copiasPdf = [];
+    new MutationObserver(() => {
+      for (const copia of document.querySelectorAll('[data-captura-pdf]:not([data-vista])')) {
+        copia.setAttribute('data-vista', '');
+        window.__copiasPdf.push(copia.closest('[inert]') !== null);
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const popup = await abrirFicha(page);
+  await expect(popup.locator('.ant-table-row')).toHaveCount(1);
+  await Promise.all([page.waitForEvent('download'), popup.getByRole('button', { name: /Descargar presupuesto/ }).click()]);
+
+  expect(await page.evaluate(() => window.__copiasPdf)).toEqual([true]);
+});
