@@ -111,9 +111,18 @@ El paciente se toma del campo `pacienteAsociado` (o `FK_paciente`) de la ficha c
 
 El campo también descarga el presupuesto en PDF, aun antes de guardar. Usa el paciente y el profesional de la ficha clínica, y la fecha y las observaciones de la ficha dental.
 
+## Teclado
+
+El dibujo se puede usar sin mouse, en el bloque y en el campo del formulario:
+
+- Tab entra al dibujo en la zona seleccionada o, si no hay ninguna, en la pieza 1.8 (5.5 en la dentición temporal). El siguiente Tab sale del dibujo.
+- Las flechas mueven el foco entre piezas, sextantes, arcadas y «Boca completa» según el dibujo: izquierda y derecha dentro de una fila, arriba y abajo entre filas. Inicio y Fin van a los extremos de la fila.
+- Enter o Espacio seleccionan la zona con el foco, igual que un clic. La zona con el foco muestra su tooltip.
+
 ## Limitaciones
 
 - El dibujo de perfil de cada diente muestra un solo color: el de su última prestación propia. En cada cara del círculo gana la última línea que la afecta, sea por cara o del diente completo. Los sextantes, las arcadas y la boca no pintan dientes, sino su selector, con el color de su última prestación. El tooltip muestra todas las prestaciones de esa zona, y el de un diente también las de sextante, arcada y boca que lo afectan.
 - En el PDF, la imagen no indica qué prestación corresponde a cada color; la tabla del presupuesto detalla cada línea. En pantalla, cada prestación tiene una etiqueta de su color en la tabla.
 - Los cuadrantes ya no existen: una prestación del catálogo con ese alcance no se ofrece, y una línea antigua se muestra con su valor (`C1`) sin afectar a ningún diente. Se deben borrar o editar a mano.
+- Las caras del diente solo se marcan con el mouse. Con el teclado se puede elegir el diente completo; para marcar caras sin mouse hay que ocultar el dibujo, que ofrece botones de caras.
 - El plan de una atención no se cambia desde el bloque ni desde el campo una vez elegido.
