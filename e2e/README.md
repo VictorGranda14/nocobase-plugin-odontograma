@@ -34,3 +34,11 @@ Estructura:
 Cada archivo de pruebas llama a `registrarHooks()` (el `beforeEach` de sesión y el `afterEach` de limpieza). El estado que comparten los helpers vive en el objeto `ctx` exportado por el `apoyo.mjs` de cada carpeta. Los módulos de apoyo no terminan en `.e2e.mjs`, así que Playwright no los toma como pruebas.
 
 Variables opcionales: `E2E_URL` (por defecto `http://localhost:13001`), `E2E_USER` y `E2E_PASSWORD`.
+
+## Pruebas unitarias
+
+Las de `src/client/__tests__/` corren con el vitest de NocoBase, también desde el proyecto de compilación. Hace falta `--client`: sin él, NocoBase busca primero pruebas de servidor y, como no hay, termina con error.
+
+```bash
+yarn test --client packages/plugins/@gransalud/plugin-odontograma
+```
