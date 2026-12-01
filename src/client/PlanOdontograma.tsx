@@ -23,6 +23,8 @@ interface PlanOdontogramaProps {
   onEliminar: (linea: Linea) => void;
   onRenombrarSeccion: (nombre: string, nuevo: string) => void;
   onEliminarSeccion: (nombre: string) => void;
+  // Recibe las prestaciones de un grupo en el nuevo orden; sin él, las filas no se arrastran.
+  onReordenar?: (grupo: Linea[]) => void;
   // Si se indica, muestra el botón del presupuesto en PDF; recibe el SVG de cada odontograma, o null si el dibujo está oculto.
   onDescargarPdf?: (svgs: SVGSVGElement[] | null) => Promise<void>;
 }
@@ -46,6 +48,7 @@ export const PlanOdontograma: React.FC<PlanOdontogramaProps> = ({
   onEliminar,
   onRenombrarSeccion,
   onEliminarSeccion,
+  onReordenar,
   onDescargarPdf,
 }) => {
   const contenedor = useRef<HTMLDivElement>(null);
@@ -132,6 +135,7 @@ export const PlanOdontograma: React.FC<PlanOdontogramaProps> = ({
             onEliminar={onEliminar}
             onRenombrarSeccion={onRenombrarSeccion}
             onEliminarSeccion={onEliminarSeccion}
+            onReordenar={onReordenar}
           />
 
           <TotalesPlan

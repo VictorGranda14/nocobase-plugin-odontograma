@@ -37,3 +37,27 @@ export const iniciarSesionUi = async (page) => {
   await page.getByRole('button', { name: /iniciar|sign in|ingresar/i }).click();
   await page.waitForURL(/\/admin/);
 };
+
+// Arrastre de filas de la tabla del plan (#20).
+
+// Zona de cada fila de una tabla (o de todas las del contenedor), en el orden en que se ve.
+export const zonasDe = (contenedor) => contenedor.locator('.ant-table-row td:first-child').allInnerTexts();
+
+// La fila cuya zona es exactamente esa.
+export const fila = (contenedor, zona) =>
+  contenedor.locator('.ant-table-row').filter({ has: contenedor.page().locator('td:first-child', { hasText: new RegExp(`^${zona}$`) }) });
+
+// Arrastra una fila por su asa hasta la posición de otra fila (más `abajo` píxeles), con pasos intermedios como un mouse real.
+export const arrastrar = async (page, origen, destino, { abajo = 0 } = {}) => {
+  const asa = origen.getByRole('button', { name: 'Arrastrar para reordenar' });
+  // El mouse solo alcanza lo que está en pantalla: la tabla suele quedar bajo el dibujo.
+  await destino.scrollIntoViewIfNeeded();
+  await asa.scrollIntoViewIfNeeded();
+  const desde = await asa.boundingBox();
+  const hasta = await destino.boundingBox();
+  await page.mouse.move(desde.x + desde.width / 2, desde.y + desde.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(desde.x + desde.width / 2, desde.y + desde.height / 2 + 10, { steps: 5 });
+  await page.mouse.move(desde.x + desde.width / 2, hasta.y + hasta.height / 2 + abajo, { steps: 15 });
+  await page.mouse.up();
+};

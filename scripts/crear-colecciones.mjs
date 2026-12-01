@@ -284,6 +284,8 @@ const COLECCIONES = [
       ),
       // Agrupa las prestaciones del plan por etapa; sin valor, quedan en «Sin sección».
       texto('seccion', 'Sección'),
+      // Posición elegida al arrastrar dentro de su grupo; sin valor, el grupo se ordena por zona.
+      entero('orden', 'Orden'),
       textoLargo('notas', 'Notas'),
     ],
   },

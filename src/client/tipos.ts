@@ -17,6 +17,7 @@ export interface Linea {
   precio: number;
   estado: Estado;
   seccion?: string | null;
+  orden?: number | null; // posición elegida al arrastrar dentro de su grupo
   notas?: string;
   FK_prestacion?: number;
   prestacionAsociada?: Prestacion;

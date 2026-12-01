@@ -14,6 +14,7 @@ export interface LineaPresupuesto {
   estado: Estado;
   precio: number;
   seccion?: string | null;
+  orden?: number | null;
 }
 
 export interface DatosPresupuesto {

@@ -46,6 +46,7 @@ export const CAMPOS_LINEA = {
   precio: 'precio',
   estado: 'estado',
   seccion: 'seccion',
+  orden: 'orden',
   notas: 'notas',
 };
 

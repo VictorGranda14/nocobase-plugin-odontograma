@@ -35,11 +35,13 @@ NOCOBASE_URL=https://<instancia> NOCOBASE_EMAIL=<admin> NOCOBASE_PASSWORD=<clave
 | `prestacionesDentales` (catálogo) | `nombrePrestacion`, `alcance` (`diente`/`sextante`/`arcada`/`boca`), `precio` (CLP), `color`, `activo` |
 | `planesTratamiento` (plan) | `pacienteAsociado` → `paciente` (`FK_paciente`; inversa `planesTratamientoAsociados`), `mostrarOdontograma` |
 | `fichaDental` (atención) | `fecha`, `observaciones`, `fichaClinicaAsociada` → `fichasClinicas` (`FK_fichaClinica`; inversa `fichasDentalesAsociadas`), `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `fichasDentalesAsociadas`) |
-| `prestacionesPlanTratamiento` (líneas) | `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `prestacionesAsociadas`), `fichaDentalRealizacion` → `fichaDental` (`FK_fichaDentalRealizacion`; inversa `prestacionesRealizadas`), `prestacionAsociada` → `prestacionesDentales` (`FK_prestacion`), `zona`, `caras`, `precio`, `estado` (`planificado`/`realizado`), `seccion`, `notas` |
+| `prestacionesPlanTratamiento` (líneas) | `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `prestacionesAsociadas`), `fichaDentalRealizacion` → `fichaDental` (`FK_fichaDentalRealizacion`; inversa `prestacionesRealizadas`), `prestacionAsociada` → `prestacionesDentales` (`FK_prestacion`), `zona`, `caras`, `precio`, `estado` (`planificado`/`realizado`), `seccion`, `orden`, `notas` |
 
 Cada ficha dental (una atención) apunta a un plan, y un plan se comparte entre las atenciones de un mismo paciente. Las prestaciones pertenecen al plan; `fichaDentalRealizacion` guarda en qué atención se marcó como realizada.
 
 `seccion` es un texto libre: una sección existe mientras tenga prestaciones, y las prestaciones sin sección se muestran en «Sin sección». Las secciones aparecen en orden de creación, en la pantalla y en el PDF.
+
+`orden` es la posición de la prestación dentro de su sección (o de «Sin sección») cuando se reordena arrastrando. Si ninguna prestación del grupo lo tiene, el grupo se ordena por zona: boca, arcadas, sextantes y dientes por número.
 
 `zona` vale `11`…`48` (diente permanente), `51`…`85` (diente temporal), `S1`…`S6` (sextante), `AS`/`AI` (arcada) o `BOCA`. El precio de cada línea es una copia del catálogo al agregarla, así que cambiar el catálogo no altera presupuestos ya hechos.
 
@@ -84,6 +86,10 @@ La zona de la prestación depende de su alcance en el catálogo:
 
 El interruptor «Filtrar solo lo que afecta a la selección» deja en la tabla lo que abarca la zona: con un diente, sus prestaciones y las de su sextante, su arcada y la boca; con un sextante o una arcada, las de esa zona y la boca; con la boca, solo las de la boca. El dibujo no se filtra.
 
+### Reordenar las prestaciones
+
+Cada fila de la tabla tiene un asa junto a la zona: al arrastrarla, la prestación cambia de lugar dentro de su tabla (la principal o su sección), y la tabla y el PDF muestran ese orden. En el bloque se guarda al soltar: la tabla muestra el nuevo orden de inmediato y no deja arrastrar hasta que termina de guardar; si algún guardado falla, muestra el orden que quedó guardado. En el formulario se guarda al pulsar «Enviar». La fila se puede soltar hasta una fila más allá de la primera o la última; más lejos, por ejemplo sobre otra sección, no se mueve. Una prestación agregada después a un grupo reordenado queda al final. El orden no cambia cómo se pinta el dibujo, que sigue el orden en que se agregaron. En solo lectura no se puede arrastrar.
+
 ### Mostrar u ocultar el odontograma
 
 El interruptor «Mostrar odontograma» es de cada plan, así que vale para todas sus atenciones. El bloque guarda el cambio al instante, y el campo del formulario, al pulsar «Enviar». En solo lectura se ve bloqueado con lo guardado.
@@ -126,3 +132,4 @@ El dibujo se puede usar sin mouse, en el bloque y en el campo del formulario:
 - Los cuadrantes ya no existen: una prestación del catálogo con ese alcance no se ofrece, y una línea antigua se muestra con su valor (`C1`) sin afectar a ningún diente. Se deben borrar o editar a mano.
 - Las caras del diente solo se marcan con el mouse. Con el teclado se puede elegir el diente completo; para marcar caras sin mouse hay que ocultar el dibujo, que ofrece botones de caras.
 - El plan de una atención no se cambia desde el bloque ni desde el campo una vez elegido.
+- Las prestaciones se reordenan solo con el mouse y solo dentro de su sección: para cambiarlas de sección hay que eliminarlas y volver a agregarlas.

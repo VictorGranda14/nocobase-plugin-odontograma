@@ -37,6 +37,7 @@ export const useDescargarPresupuesto = () => {
             estado: l.estado,
             precio: Number(l.precio) || 0,
             seccion: l.seccion,
+            orden: l.orden,
           })),
           svgs,
         });

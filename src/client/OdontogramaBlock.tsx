@@ -1,6 +1,6 @@
 import { useAPIClient, useCollection, useCollectionRecordData, useCurrentPopupRecord, useRequest, withDynamicSchemaProps } from '@nocobase/client';
 import { Alert, App, Spin } from 'antd';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CAMPOS_FICHA, CAMPOS_LINEA, CAMPOS_PLAN, COLECCION_FICHA, COLECCION_LINEAS, COLECCION_PLAN } from './constants';
 import { ElegirPlan } from './ElegirPlan';
 import { PlanOdontograma } from './PlanOdontograma';
@@ -60,8 +60,15 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
     { ready: !!planId, refreshDeps: [planId] },
   );
 
+  // Un grupo recién reordenado se muestra en su nuevo orden mientras se guarda, hasta que llegan las prestaciones de nuevo.
+  const [ordenPendiente, setOrdenPendiente] = useState<Map<number, number> | null>(null);
+  useEffect(() => setOrdenPendiente(null), [lineasReq.data]);
+
   // En orden de creación (por id); la tabla las agrupa por sección y ordena por zona.
-  const lineas = useMemo(() => lineasReq.data?.data ?? [], [lineasReq.data]);
+  const lineas = useMemo(() => {
+    const cargadas = lineasReq.data?.data ?? [];
+    return ordenPendiente ? cargadas.map((l) => (ordenPendiente.has(l.id) ? { ...l, [CAMPOS_LINEA.orden]: ordenPendiente.get(l.id) } : l)) : cargadas;
+  }, [lineasReq.data, ordenPendiente]);
 
   const ejecutar = async (accion: () => Promise<unknown>, exito?: string) => {
     try {
@@ -115,6 +122,21 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
     );
   const eliminarSeccion = (nombre: string) =>
     ejecutar(() => Promise.all(deSeccion(nombre).map((l) => api.resource(COLECCION_LINEAS).destroy({ filterByTk: l.id }))));
+
+  // El orden manual numera de nuevo todo el grupo (1, 2, 3…), pero solo guarda las que cambian.
+  // Cuando terminan todos los guardados, hayan fallado o no, se recargan para mostrar el orden que quedó guardado.
+  const reordenar = async (grupo: Linea[]) => {
+    const orden = new Map(grupo.map((l, i) => [l.id, i + 1]));
+    setOrdenPendiente(orden);
+    const resultados = await Promise.allSettled(
+      grupo
+        .filter((l) => l.orden !== orden.get(l.id))
+        .map((l) => api.resource(COLECCION_LINEAS).update({ filterByTk: l.id, values: { [CAMPOS_LINEA.orden]: orden.get(l.id) } })),
+    );
+    // El cliente de NocoBase ya notifica los errores de la API (permisos, validación…).
+    resultados.forEach((r) => r.status === 'rejected' && console.error('[odontograma]', r.reason));
+    lineasReq.refresh();
+  };
 
   const asociarPlan = async (id: number) => {
     await api.resource(COLECCION_FICHA).update({ filterByTk: fichaId, values: { [CAMPOS_FICHA.fkPlan]: id } });
@@ -181,7 +203,8 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
       lineas={lineas}
       catalogo={catalogo}
       cargandoCatalogo={cargandoCatalogo}
-      cargandoLineas={lineasReq.loading}
+      // Mientras se guarda un orden la tabla queda «cargando», y antd no deja arrastrar en ella.
+      cargandoLineas={lineasReq.loading || ordenPendiente !== null}
       readOnly={readOnly}
       mostrar={ficha[CAMPOS_FICHA.plan]?.[CAMPOS_PLAN.mostrar] !== false}
       onCambiarMostrar={cambiarMostrar}
@@ -190,6 +213,7 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
       onEliminar={eliminar}
       onRenombrarSeccion={renombrarSeccion}
       onEliminarSeccion={eliminarSeccion}
+      onReordenar={reordenar}
       onDescargarPdf={descargarPdf}
     />
   );

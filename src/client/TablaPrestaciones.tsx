@@ -1,6 +1,8 @@
-import { DeleteOutlined, MoreOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Empty, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from 'antd';
-import React, { useMemo, useState } from 'react';
+import { CollisionDetection, DndContext, DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { DeleteOutlined, HolderOutlined, MoreOutlined } from '@ant-design/icons';
+import { App, Button, Dropdown, Empty, Input, Modal, Popconfirm, Space, Table, Tag, Typography, theme } from 'antd';
+import React, { createContext, useContext, useMemo, useState } from 'react';
 import { coloresDePrestaciones } from './colores';
 import { ESTADOS, Estado, clp, fechaCL } from './constants';
 import { SIN_SECCION, agruparPorSeccion } from './secciones';
@@ -17,7 +19,60 @@ interface TablaPrestacionesProps {
   onEliminar: (linea: Linea) => void;
   onRenombrarSeccion: (nombre: string, nuevo: string) => void;
   onEliminarSeccion: (nombre: string) => void;
+  // Recibe las prestaciones de un grupo en el nuevo orden; sin él, las filas no se arrastran.
+  onReordenar?: (grupo: Linea[]) => void;
 }
+
+// Soltar la fila hasta una fila más allá de la primera o la última cuenta como soltarla en la más cercana;
+// más lejos (por ejemplo, sobre otra sección) no la mueve.
+const filaCercana: CollisionDetection = (args) => {
+  const filas = [...args.droppableRects.values()];
+  const margen = args.collisionRect.height;
+  const arriba = Math.min(...filas.map((r) => r.top)) - margen;
+  const abajo = Math.max(...filas.map((r) => r.bottom)) + margen;
+  return args.collisionRect.bottom < arriba || args.collisionRect.top > abajo ? [] : closestCenter(args);
+};
+
+// El asa de cada fila recibe del <tr> arrastrable lo necesario para iniciar el arrastre.
+const AsaContext = createContext<Pick<ReturnType<typeof useSortable>, 'setActivatorNodeRef' | 'listeners'>>(null);
+
+type PropsFila = React.HTMLAttributes<HTMLTableRowElement> & { 'data-row-key'?: number };
+
+// La fila de «Sin prestaciones» no tiene clave: no se arrastra ni recibe filas.
+const FilaArrastrable = (props: PropsFila) => (props['data-row-key'] === undefined ? <tr {...props} /> : <FilaOrdenable {...props} />);
+
+const FilaOrdenable = (props: PropsFila) => {
+  const { token } = theme.useToken();
+  const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: props['data-row-key'] });
+  const style: React.CSSProperties = {
+    ...props.style,
+    transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined,
+    transition,
+    ...(isDragging ? { position: 'relative', zIndex: 9, background: token.colorBgElevated, boxShadow: token.boxShadowSecondary } : {}),
+  };
+  return (
+    <AsaContext.Provider value={{ setActivatorNodeRef, listeners }}>
+      <tr {...props} ref={setNodeRef} style={style} />
+    </AsaContext.Provider>
+  );
+};
+
+const Asa = () => {
+  const { setActivatorNodeRef, listeners } = useContext(AsaContext);
+  // Solo se usa con el mouse: no es una parada de Tab.
+  return (
+    <Button
+      type="text"
+      size="small"
+      icon={<HolderOutlined />}
+      style={{ cursor: 'grab', marginRight: 4 }}
+      tabIndex={-1}
+      ref={setActivatorNodeRef}
+      {...listeners}
+      aria-label="Arrastrar para reordenar"
+    />
+  );
+};
 
 // Detalle del plan agrupado por sección, con su subtotal; resalta las filas que afectan a la selección.
 export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
@@ -30,13 +85,29 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
   onEliminar,
   onRenombrarSeccion,
   onEliminarSeccion,
+  onReordenar,
 }) => {
   const { message, modal } = App.useApp();
+  // Con una distancia mínima, un clic en el asa no cuenta como arrastre.
+  const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const arrastrable = !readOnly && !!onReordenar;
   const [renombrando, setRenombrando] = useState<string | null>(null);
   const [nuevoNombre, setNuevoNombre] = useState('');
   const colorDe = useMemo(() => coloresDePrestaciones(lineas), [lineas]);
   const columnas = [
-    { title: 'Zona', render: (_: unknown, l: Linea) => etiquetaLinea(l) },
+    // El asa va dentro de la celda de la zona, para no agregar una columna.
+    {
+      title: 'Zona',
+      render: (_: unknown, l: Linea) =>
+        arrastrable ? (
+          <>
+            <Asa />
+            {etiquetaLinea(l)}
+          </>
+        ) : (
+          etiquetaLinea(l)
+        ),
+    },
     {
       title: 'Prestación',
       // Fondo suave y texto oscuro, como los selectores del dibujo: se lee sobre cualquier color del catálogo.
@@ -87,18 +158,41 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
         ]),
   ];
 
-  const tabla = (filas: Linea[]) => (
+  // Cada tabla (la principal o una sección) tiene su propio contexto: una fila solo se suelta dentro de su grupo.
+  // Con el filtro activo se mueve igual dentro del grupo completo, junto a la fila sobre la que se suelta.
+  const alSoltar = (filas: Linea[]) => ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const desde = filas.findIndex((l) => l.id === active.id);
+    const hasta = filas.findIndex((l) => l.id === over.id);
+    // Si las prestaciones se recargaron durante el arrastre, alguna de las dos puede ya no estar.
+    if (desde < 0 || hasta < 0) return;
+    onReordenar(arrayMove(filas, desde, hasta));
+  };
+
+  const tabla = (filas: Linea[]) => {
+    const visibles = filtro ? filas.filter(filtro) : filas;
+    const tablaAntd = (
     <Table
       rowKey="id"
       size="small"
       pagination={false}
       loading={cargando}
-      dataSource={filtro ? filas.filter(filtro) : filas}
+      dataSource={visibles}
       columns={columnas}
+      components={arrastrable ? { body: { row: FilaArrastrable } } : undefined}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Sin prestaciones" /> }}
       onRow={(l) => ({ style: zona && zonaAfecta(l.zona, zona) ? { background: 'rgba(22, 119, 255, 0.06)' } : undefined })}
     />
-  );
+    );
+    if (!arrastrable) return tablaAntd;
+    return (
+      <DndContext sensors={sensores} collisionDetection={filaCercana} onDragEnd={alSoltar(filas)}>
+        <SortableContext items={visibles.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+          {tablaAntd}
+        </SortableContext>
+      </DndContext>
+    );
+  };
 
   const grupos = agruparPorSeccion(lineas);
   // Sin secciones, la tabla es una sola, como antes de existir las secciones.

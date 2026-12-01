@@ -9,8 +9,8 @@ export interface GrupoSeccion<T> {
 export const SIN_SECCION = 'Sin sección';
 
 // Agrupa las prestaciones por sección. Recibe las líneas en orden de creación: las secciones salen en ese
-// orden (las sin sección al final) y, dentro de cada una, las líneas se ordenan por zona.
-export function agruparPorSeccion<T extends { zona: string; precio: number; seccion?: string | null }>(lineas: T[]): GrupoSeccion<T>[] {
+// orden (las sin sección al final) y, dentro de cada una, las líneas siguen su orden manual o, si no lo hay, la zona.
+export function agruparPorSeccion<T extends { zona: string; precio: number; seccion?: string | null; orden?: number | null }>(lineas: T[]): GrupoSeccion<T>[] {
   const grupos = new Map<string | null, T[]>();
   lineas.forEach((linea) => {
     const nombre = linea.seccion?.trim() || null;
@@ -18,7 +18,10 @@ export function agruparPorSeccion<T extends { zona: string; precio: number; secc
     grupos.get(nombre).push(linea);
   });
   const ordenadas = (grupo: T[]) =>
-    grupo.map((l, i) => [l, i] as const).sort(([a, i], [b, j]) => ordenZona(a.zona) - ordenZona(b.zona) || i - j).map(([l]) => l);
+    grupo.some((l) => l.orden != null)
+      ? // Las que no tienen orden (agregadas después de reordenar) van al final; el sort estable mantiene su orden de creación.
+        [...grupo].sort((a, b) => (a.orden ?? Infinity) - (b.orden ?? Infinity) || 0)
+      : grupo.map((l, i) => [l, i] as const).sort(([a, i], [b, j]) => ordenZona(a.zona) - ordenZona(b.zona) || i - j).map(([l]) => l);
   const resultado = Array.from(grupos.entries()).map(([nombre, grupo]) => ({
     nombre,
     lineas: ordenadas(grupo),

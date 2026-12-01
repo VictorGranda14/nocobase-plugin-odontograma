@@ -93,6 +93,12 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
   // Las prestaciones quitadas del plan las elimina el servidor al guardar.
   const eliminarSeccion = (nombre: string) => cambiarLineas(lineasPlan.filter((l) => l.seccion?.trim() !== nombre));
 
+  // Solo cambia el orden de presentación: el arreglo sigue en orden de creación, que es el que usa el dibujo.
+  const reordenar = (grupo: Linea[]) => {
+    const posicion = new Map(grupo.map((l, i) => [l.id, i + 1]));
+    cambiarLineas(lineasPlan.map((l, j) => (posicion.has(lineas[j].id) ? { ...l, [CAMPOS_LINEA.orden]: posicion.get(lineas[j].id) } : l)));
+  };
+
   const continuar = async (planId: number) => {
     const [plan, respuesta] = await Promise.all([
       api.resource(COLECCION_PLAN).get({ filterByTk: planId }),
@@ -156,6 +162,7 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
       onEliminar={eliminar}
       onRenombrarSeccion={renombrarSeccion}
       onEliminarSeccion={eliminarSeccion}
+      onReordenar={reordenar}
       onDescargarPdf={descargarPdf}
     />
   );
