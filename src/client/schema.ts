@@ -112,6 +112,12 @@ export const odontogramaPlanSchema: ISchema = {
         [CAMPOS_LINEA.realizacion]: { type: 'object', 'x-collection-field': `${COLECCION_LINEAS}.${CAMPOS_LINEA.realizacion}` },
       },
     },
+    // Las secciones del plan, que fijan su orden.
+    [CAMPOS_PLAN.secciones]: {
+      type: 'array',
+      'x-collection-field': `${COLECCION_PLAN}.${CAMPOS_PLAN.secciones}`,
+      'x-component-props': { mode: 'Nester' },
+    },
   },
 };
 

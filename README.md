@@ -36,10 +36,11 @@ NOCOBASE_URL=https://<instancia> NOCOBASE_EMAIL=<admin> NOCOBASE_PASSWORD=<clave
 | `planesTratamiento` (plan) | `pacienteAsociado` → `paciente` (`FK_paciente`; inversa `planesTratamientoAsociados`), `mostrarOdontograma` |
 | `fichaDental` (atención) | `fecha`, `observaciones`, `fichaClinicaAsociada` → `fichasClinicas` (`FK_fichaClinica`; inversa `fichasDentalesAsociadas`), `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `fichasDentalesAsociadas`) |
 | `prestacionesPlanTratamiento` (líneas) | `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `prestacionesAsociadas`), `fichaDentalRealizacion` → `fichaDental` (`FK_fichaDentalRealizacion`; inversa `prestacionesRealizadas`), `prestacionAsociada` → `prestacionesDentales` (`FK_prestacion`), `zona`, `caras`, `precio`, `estado` (`planificado`/`realizado`), `seccion`, `orden`, `notas` |
+| `seccionesPlan` (secciones) | `planTratamientoAsociado` → `planesTratamiento` (`FK_planTratamiento`; inversa `seccionesAsociadas`), `nombre`, `orden` |
 
 Cada ficha dental (una atención) apunta a un plan, y un plan se comparte entre las atenciones de un mismo paciente. Las prestaciones pertenecen al plan; `fichaDentalRealizacion` guarda en qué atención se marcó como realizada.
 
-`seccion` es un texto libre: una sección existe mientras tenga prestaciones, y las prestaciones sin sección se muestran en «Sin sección». Las secciones aparecen en orden de creación, en la pantalla y en el PDF.
+`seccion` es un texto libre: una sección existe mientras tenga prestaciones, y las prestaciones sin sección se muestran en «Sin sección». Cada sección tiene un registro en `seccionesPlan`, unido por el nombre, cuyo `orden` fija su lugar en la pantalla y en el PDF: una sección nueva va al final, una renombrada conserva su lugar y mover prestaciones no cambia el orden de las secciones. El registro se crea al agregar la sección y se borra cuando la sección queda vacía. En los planes anteriores, las secciones sin registro se muestran en orden de creación y reciben su registro, en el lugar en que se veían, la primera vez que cambian las secciones del plan.
 
 `orden` es la posición de la prestación dentro de su sección (o de «Sin sección») cuando se reordena arrastrando. Si ninguna prestación del grupo lo tiene, el grupo se ordena por zona: boca, arcadas, sextantes y dientes por número.
 
@@ -68,6 +69,12 @@ Es un plugin propio: no está publicado en npm ni en el marketplace de NocoBase,
 
 Al actualizarlo, se debe correr `scripts/crear-colecciones.mjs` **antes** de subir el `.tgz`: si falta un campo nuevo, como `caras`, sus datos no se guardarían aunque la pantalla no lo avise.
 
+Los campos «Plan de tratamiento» configurados en formularios antes de existir `seccionesPlan` no cargan las secciones del plan. `scripts/actualizar-esquemas.mjs` les agrega lo que falta (también se puede quitar el campo del formulario y volver a agregarlo). Solo agrega lo que falte y exige indicar la instancia; no lee el `.env`:
+
+```bash
+NOCOBASE_URL=https://<instancia> NOCOBASE_EMAIL=<admin> NOCOBASE_PASSWORD=<clave> node scripts/actualizar-esquemas.mjs
+```
+
 1. En el gestor de plugins, *Añadir y actualizar → Subir plugin* y elegir el `.tgz`. También se puede descomprimir en `storage/plugins/@gransalud/plugin-odontograma/` de la instancia y reiniciar NocoBase.
 2. Activar «Odontograma» en el gestor de plugins.
 
@@ -88,7 +95,7 @@ El interruptor «Filtrar solo lo que afecta a la selección» deja en la tabla l
 
 ### Reordenar las prestaciones
 
-Cada fila de la tabla tiene un asa junto a la zona: al arrastrarla, la prestación cambia de lugar dentro de su tabla (la principal o su sección), y la tabla y el PDF muestran ese orden. En el bloque se guarda al soltar: la tabla muestra el nuevo orden de inmediato y no deja arrastrar hasta que termina de guardar; si algún guardado falla, muestra el orden que quedó guardado. En el formulario se guarda al pulsar «Enviar». La fila se puede soltar hasta una fila más allá de la primera o la última; más lejos, por ejemplo sobre otra sección, no se mueve. Una prestación agregada después a un grupo reordenado queda al final. El orden no cambia cómo se pinta el dibujo, que sigue el orden en que se agregaron. En solo lectura no se puede arrastrar.
+Cada fila de la tabla tiene un asa junto a la zona: al arrastrarla, la prestación cambia de lugar dentro de su tabla (la principal o su sección), y la tabla y el PDF muestran ese orden. Al soltarla sobre una fila de otra sección, pasa a esa sección: antes de esa fila si se suelta en su mitad superior, o después si se suelta en la inferior. Si era la última de su sección, la sección desaparece. Cuando todas las prestaciones tienen sección, al arrastrar aparece al final una zona «Sin sección» para quitársela. En el bloque se guarda al soltar: la tabla muestra el nuevo orden de inmediato y no deja arrastrar hasta que termina de guardar; si algún guardado falla, muestra el orden que quedó guardado. En el formulario se guarda al pulsar «Enviar». La fila se puede soltar hasta una fila más allá de la primera o la última de las tablas; más lejos no se mueve. Una prestación agregada después a un grupo reordenado queda al final. El orden no cambia cómo se pinta el dibujo, que sigue el orden en que se agregaron. En solo lectura no se puede arrastrar.
 
 ### Mostrar u ocultar el odontograma
 
@@ -132,4 +139,5 @@ El dibujo se puede usar sin mouse, en el bloque y en el campo del formulario:
 - Los cuadrantes ya no existen: una prestación del catálogo con ese alcance no se ofrece, y una línea antigua se muestra con su valor (`C1`) sin afectar a ningún diente. Se deben borrar o editar a mano.
 - Las caras del diente solo se marcan con el mouse. Con el teclado se puede elegir el diente completo; para marcar caras sin mouse hay que ocultar el dibujo, que ofrece botones de caras.
 - El plan de una atención no se cambia desde el bloque ni desde el campo una vez elegido.
-- Las prestaciones se reordenan solo con el mouse y solo dentro de su sección: para cambiarlas de sección hay que eliminarlas y volver a agregarlas.
+- Las prestaciones se reordenan y se cambian de sección solo con el mouse.
+- Las secciones no se pueden reordenar: quedan en el orden en que se crearon.

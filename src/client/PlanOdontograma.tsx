@@ -4,7 +4,7 @@ import { Button, Col, Row, Space, Switch, Typography } from 'antd';
 import React, { useRef, useState } from 'react';
 import { AgregarPrestacion } from './AgregarPrestacion';
 import { DibujoPlan } from './DibujoPlan';
-import { nombresDeSecciones } from './secciones';
+import { SeccionPlan, nombresDeSecciones } from './secciones';
 import { TablaPrestaciones } from './TablaPrestaciones';
 import { Linea, NuevaLinea, Prestacion } from './tipos';
 import { TotalesPlan } from './TotalesPlan';
@@ -12,6 +12,7 @@ import { alcanceDeZona, denticionesConPrestaciones, etiquetaZona, tipoDeDiente, 
 
 interface PlanOdontogramaProps {
   lineas: Linea[];
+  secciones?: SeccionPlan[]; // fijan el orden de las secciones
   catalogo: Prestacion[];
   cargandoCatalogo?: boolean;
   cargandoLineas?: boolean;
@@ -24,7 +25,7 @@ interface PlanOdontogramaProps {
   onRenombrarSeccion: (nombre: string, nuevo: string) => void;
   onEliminarSeccion: (nombre: string) => void;
   // Recibe las prestaciones de un grupo en el nuevo orden; sin él, las filas no se arrastran.
-  onReordenar?: (grupo: Linea[]) => void;
+  onReordenar?: (grupo: Linea[], seccion: string | null) => void;
   // Si se indica, muestra el botón del presupuesto en PDF; recibe el SVG de cada odontograma, o null si el dibujo está oculto.
   onDescargarPdf?: (svgs: SVGSVGElement[] | null) => Promise<void>;
 }
@@ -37,6 +38,7 @@ const titulo = (zona: string | null, caras: string[]) => {
 // Vista completa de un plan: odontograma, agregar prestación, tabla y totales. No sabe de dónde vienen las líneas.
 export const PlanOdontograma: React.FC<PlanOdontogramaProps> = ({
   lineas,
+  secciones,
   catalogo,
   cargandoCatalogo,
   cargandoLineas,
@@ -127,6 +129,7 @@ export const PlanOdontograma: React.FC<PlanOdontogramaProps> = ({
 
           <TablaPrestaciones
             lineas={lineas}
+            secciones={secciones}
             filtro={filtro}
             zona={mostrar ? zona : null}
             readOnly={readOnly}

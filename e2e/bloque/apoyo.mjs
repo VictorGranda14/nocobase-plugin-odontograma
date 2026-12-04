@@ -38,6 +38,10 @@ export const lineasDe = (request, plan) =>
   });
 
 // Registra el beforeEach (sesión y preparación) y el afterEach (limpieza) en el archivo de pruebas que lo llame.
+// Registros de las secciones de un plan, por orden.
+export const seccionesDe = (request, plan) =>
+  api(request, 'seccionesPlan:list', { params: { filter: JSON.stringify({ FK_planTratamiento: plan }), paginate: false, sort: 'orden' } });
+
 export const registrarHooks = () => {
   test.beforeEach(async ({ request, page }) => {
     await iniciarSesionApi(request);
@@ -54,6 +58,9 @@ export const registrarHooks = () => {
     for (const plan of ctx.creados.planes) {
       for (const linea of await lineasDe(request, plan)) {
         await api(request, 'prestacionesPlanTratamiento:destroy', { params: { filterByTk: linea.id }, values: {} });
+      }
+      for (const seccion of await seccionesDe(request, plan)) {
+        await api(request, 'seccionesPlan:destroy', { params: { filterByTk: seccion.id }, values: {} });
       }
     }
     for (const ficha of ctx.creados.fichas) {

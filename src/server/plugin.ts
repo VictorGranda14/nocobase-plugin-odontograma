@@ -3,6 +3,7 @@ import { Plugin } from '@nocobase/server';
 const COLECCION_FICHA_CLINICA = 'fichasClinicas';
 const COLECCION_FICHA = 'fichaDental';
 const COLECCION_LINEAS = 'prestacionesPlanTratamiento';
+const COLECCION_SECCIONES = 'seccionesPlan';
 
 // El bloque usa la API REST estándar. Solo hace falta lógica de servidor para el guardado conjunto
 // desde el formulario de la ficha clínica, que graba ficha dental, plan y prestaciones en una petición.
@@ -25,8 +26,11 @@ export class PluginOdontogramaServer extends Plugin {
           { where: { FK_planTratamiento: plan, estado: 'realizado', FK_fichaDentalRealizacion: null }, transaction },
         );
       }
-      // Las prestaciones quitadas del plan quedan sin plan al guardar: se eliminan.
+      // Las prestaciones y secciones quitadas del plan quedan sin plan al guardar: se eliminan.
       await Linea.destroy({ where: { FK_planTratamiento: null }, transaction });
+      if (this.db.getCollection(COLECCION_SECCIONES)) {
+        await this.db.getModel(COLECCION_SECCIONES).destroy({ where: { FK_planTratamiento: null }, transaction });
+      }
     });
   }
 }

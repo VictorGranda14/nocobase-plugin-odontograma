@@ -289,6 +289,20 @@ const COLECCIONES = [
       textoLargo('notas', 'Notas'),
     ],
   },
+  {
+    // Fija el lugar de cada sección del plan. Las prestaciones se unen a su sección por el nombre (su campo «seccion»).
+    name: 'seccionesPlan',
+    title: 'Secciones del plan de tratamiento',
+    fields: [
+      muchosAUno('planTratamientoAsociado', 'Plan de Tratamiento', 'planesTratamiento', 'FK_planTratamiento', {
+        name: 'seccionesAsociadas',
+        title: 'Secciones Asociadas',
+      }),
+      texto('nombre', 'Nombre'),
+      // Lugar de la sección entre las del plan: 1, 2, 3…
+      entero('orden', 'Orden'),
+    ],
+  },
 ];
 
 async function existe(nombre) {

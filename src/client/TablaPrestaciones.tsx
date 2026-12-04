@@ -1,16 +1,28 @@
-import { CollisionDetection, DndContext, DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import {
+  CollisionDetection,
+  DndContext,
+  DragEndEvent,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useDndContext,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { DeleteOutlined, HolderOutlined, MoreOutlined } from '@ant-design/icons';
 import { App, Button, Dropdown, Empty, Input, Modal, Popconfirm, Space, Table, Tag, Typography, theme } from 'antd';
 import React, { createContext, useContext, useMemo, useState } from 'react';
 import { coloresDePrestaciones } from './colores';
 import { ESTADOS, Estado, clp, fechaCL } from './constants';
-import { SIN_SECCION, agruparPorSeccion } from './secciones';
+import { SIN_SECCION, SeccionPlan, agruparPorSeccion, soltar } from './secciones';
 import { Linea } from './tipos';
 import { etiquetaLinea, zonaAfecta } from './zonas';
 
 interface TablaPrestacionesProps {
   lineas: Linea[]; // en orden de creación
+  secciones?: SeccionPlan[]; // fijan el orden de las secciones
   filtro?: (linea: Linea) => boolean; // filas visibles; los subtotales siguen contando todas
   zona: string | null;
   readOnly: boolean;
@@ -19,8 +31,9 @@ interface TablaPrestacionesProps {
   onEliminar: (linea: Linea) => void;
   onRenombrarSeccion: (nombre: string, nuevo: string) => void;
   onEliminarSeccion: (nombre: string) => void;
-  // Recibe las prestaciones de un grupo en el nuevo orden; sin él, las filas no se arrastran.
-  onReordenar?: (grupo: Linea[]) => void;
+  // Recibe el grupo donde quedó la prestación arrastrada, en su nuevo orden, y la sección de ese grupo;
+  // sin él, las filas no se arrastran.
+  onReordenar?: (grupo: Linea[], seccion: string | null) => void;
 }
 
 // Soltar la fila hasta una fila más allá de la primera o la última cuenta como soltarla en la más cercana;
@@ -42,13 +55,14 @@ type PropsFila = React.HTMLAttributes<HTMLTableRowElement> & { 'data-row-key'?: 
 const FilaArrastrable = (props: PropsFila) => (props['data-row-key'] === undefined ? <tr {...props} /> : <FilaOrdenable {...props} />);
 
 const FilaOrdenable = (props: PropsFila) => {
-  const { token } = theme.useToken();
   const { setNodeRef, setActivatorNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: props['data-row-key'] });
+  // Mientras se arrastra, la fila queda tenue en su lugar (o en el hueco donde caerá, dentro de su tabla) y una copia
+  // flotante sigue al mouse (FilaFlotante).
   const style: React.CSSProperties = {
     ...props.style,
     transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined,
     transition,
-    ...(isDragging ? { position: 'relative', zIndex: 9, background: token.colorBgElevated, boxShadow: token.boxShadowSecondary } : {}),
+    ...(isDragging ? { opacity: 0.4 } : {}),
   };
   return (
     <AsaContext.Provider value={{ setActivatorNodeRef, listeners }}>
@@ -74,9 +88,65 @@ const Asa = () => {
   );
 };
 
+// Copia de la fila arrastrada que sigue al mouse, también sobre otras tablas. Toma los anchos de columna de la fila
+// original para verse igual.
+const sinAsa = { setActivatorNodeRef: () => undefined, listeners: undefined };
+const FilaFlotante = ({ lineas, columnas }: { lineas: Linea[]; columnas: any[] }) => {
+  const { active, activeNode } = useDndContext();
+  const anchos = useMemo(() => Array.from(activeNode?.children ?? []).map((celda) => celda.getBoundingClientRect().width), [activeNode]);
+  const linea = lineas.find((l) => l.id === active?.id);
+  return linea ? <CopiaFila linea={linea} anchos={anchos} columnas={columnas} /> : null;
+};
+
+// Memorizada: el contexto del arrastre cambia mientras se mueve el mouse, pero la copia no.
+const CopiaFila = React.memo(({ linea, anchos, columnas }: { linea: Linea; anchos: number[]; columnas: any[] }) => {
+  const { token } = theme.useToken();
+  return (
+    <div data-fila-flotante style={{ background: token.colorBgElevated, boxShadow: token.boxShadowSecondary, cursor: 'grabbing' }}>
+      <AsaContext.Provider value={sinAsa}>
+        <Table
+          showHeader={false}
+          pagination={false}
+          size="small"
+          tableLayout="fixed"
+          rowKey="id"
+          dataSource={[linea]}
+          columns={columnas.map((columna, i) => ({ ...columna, width: anchos[i] }))}
+        />
+      </AsaContext.Provider>
+    </div>
+  );
+});
+
+// Mientras se arrastra y ninguna prestación está sin sección, aquí se suelta una para quitarle la sección.
+const SIN_SECCION_ID = 'sinSeccion';
+const ZonaSinSeccion = () => {
+  const { token } = theme.useToken();
+  const { setNodeRef, isOver } = useDroppable({ id: SIN_SECCION_ID });
+  return (
+    <div data-seccion="">
+      <Typography.Text strong>{SIN_SECCION}</Typography.Text>
+      <div
+        ref={setNodeRef}
+        style={{
+          marginTop: 4,
+          padding: token.padding,
+          textAlign: 'center',
+          border: `1px dashed ${isOver ? token.colorPrimary : token.colorBorder}`,
+          borderRadius: token.borderRadius,
+          color: token.colorTextSecondary,
+        }}
+      >
+        Suelta aquí para dejarla sin sección
+      </div>
+    </div>
+  );
+};
+
 // Detalle del plan agrupado por sección, con su subtotal; resalta las filas que afectan a la selección.
 export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
   lineas,
+  secciones,
   filtro,
   zona,
   readOnly,
@@ -91,6 +161,7 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
   // Con una distancia mínima, un clic en el asa no cuenta como arrastre.
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const arrastrable = !readOnly && !!onReordenar;
+  const [arrastrando, setArrastrando] = useState(false);
   const [renombrando, setRenombrando] = useState<string | null>(null);
   const [nuevoNombre, setNuevoNombre] = useState('');
   const colorDe = useMemo(() => coloresDePrestaciones(lineas), [lineas]);
@@ -158,16 +229,35 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
         ]),
   ];
 
-  // Cada tabla (la principal o una sección) tiene su propio contexto: una fila solo se suelta dentro de su grupo.
+  // Todas las tablas (la principal y las secciones) comparten el arrastre: una fila se puede soltar en otro grupo.
   // Con el filtro activo se mueve igual dentro del grupo completo, junto a la fila sobre la que se suelta.
-  const alSoltar = (filas: Linea[]) => ({ active, over }: DragEndEvent) => {
+  const alSoltar = ({ active, over }: DragEndEvent) => {
+    setArrastrando(false);
     if (!over || active.id === over.id) return;
-    const desde = filas.findIndex((l) => l.id === active.id);
-    const hasta = filas.findIndex((l) => l.id === over.id);
-    // Si las prestaciones se recargaron durante el arrastre, alguna de las dos puede ya no estar.
-    if (desde < 0 || hasta < 0) return;
-    onReordenar(arrayMove(filas, desde, hasta));
+    // En otro grupo, la mitad de la fila donde se soltó decide si queda antes o después.
+    const arrastrada = active.rect.current.translated;
+    const despues = !!arrastrada && arrastrada.top + arrastrada.height / 2 > over.rect.top + over.rect.height / 2;
+    const destino = over.id === SIN_SECCION_ID ? SIN_SECCION_ID : { fila: Number(over.id), despues };
+    const resultado = soltar(lineas, Number(active.id), destino);
+    if (resultado) onReordenar(resultado.grupo, resultado.seccion);
   };
+
+  const conArrastre = (contenido: React.ReactElement) =>
+    arrastrable ? (
+      <DndContext
+        sensors={sensores}
+        collisionDetection={filaCercana}
+        onDragStart={() => setArrastrando(true)}
+        onDragCancel={() => setArrastrando(false)}
+        onDragEnd={alSoltar}
+      >
+        {contenido}
+        {/* Sin animación al soltar: la copia volvería a la posición original aunque la fila cambie de sección. */}
+        <DragOverlay dropAnimation={null}>{arrastrando && <FilaFlotante lineas={lineas} columnas={columnas} />}</DragOverlay>
+      </DndContext>
+    ) : (
+      contenido
+    );
 
   const tabla = (filas: Linea[]) => {
     const visibles = filtro ? filas.filter(filtro) : filas;
@@ -186,17 +276,15 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
     );
     if (!arrastrable) return tablaAntd;
     return (
-      <DndContext sensors={sensores} collisionDetection={filaCercana} onDragEnd={alSoltar(filas)}>
-        <SortableContext items={visibles.map((l) => l.id)} strategy={verticalListSortingStrategy}>
-          {tablaAntd}
-        </SortableContext>
-      </DndContext>
+      <SortableContext items={visibles.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+        {tablaAntd}
+      </SortableContext>
     );
   };
 
-  const grupos = agruparPorSeccion(lineas);
+  const grupos = agruparPorSeccion(lineas, secciones);
   // Sin secciones, la tabla es una sola, como antes de existir las secciones.
-  if (grupos.every((g) => g.nombre === null)) return tabla(grupos[0]?.lineas ?? []);
+  if (grupos.every((g) => g.nombre === null)) return conArrastre(tabla(grupos[0]?.lineas ?? []));
 
   const renombrar = () => {
     const nuevo = nuevoNombre.trim();
@@ -219,6 +307,7 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
   const menu = (nombre: string, cantidad: number) => (
     <Dropdown
       trigger={['click']}
+      disabled={cargando}
       menu={{
         items: [
           { key: 'renombrar', label: 'Renombrar' },
@@ -231,11 +320,11 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
         },
       }}
     >
-      <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Opciones de la sección ${nombre}`} />
+      <Button type="text" size="small" icon={<MoreOutlined />} disabled={cargando} aria-label={`Opciones de la sección ${nombre}`} />
     </Dropdown>
   );
 
-  return (
+  return conArrastre(
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       {grupos.map((grupo) => (
         <div key={grupo.nombre ?? ''} data-seccion={grupo.nombre ?? ''}>
@@ -249,6 +338,7 @@ export const TablaPrestaciones: React.FC<TablaPrestacionesProps> = ({
           {tabla(grupo.lineas)}
         </div>
       ))}
+      {arrastrando && grupos.every((g) => g.nombre !== null) && <ZonaSinSeccion />}
       <Modal
         title={`Renombrar la sección «${renombrando}»`}
         open={renombrando !== null}

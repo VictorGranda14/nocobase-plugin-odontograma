@@ -11,13 +11,16 @@ import {
   COLECCION_LINEAS,
   COLECCION_PACIENTE,
   COLECCION_PLAN,
+  COLECCION_SECCIONES,
+  CAMPOS_SECCION,
 } from './constants';
 import { ElegirPlan } from './ElegirPlan';
 import { PlanOdontograma } from './PlanOdontograma';
 import { useDescargarPresupuesto } from './presupuesto';
+import { SeccionPlan, cambiosDeSecciones } from './secciones';
 import { Linea, NuevaLinea, useCatalogo } from './tipos';
 
-type Plan = { id?: number; [CAMPOS_PLAN.fkPaciente]?: number; prestacionesAsociadas?: Linea[] } & Record<string, any>;
+type Plan = { id?: number; [CAMPOS_PLAN.fkPaciente]?: number; prestacionesAsociadas?: Linea[]; seccionesAsociadas?: SeccionPlan[] } & Record<string, any>;
 
 interface OdontogramaPlanFieldProps {
   value?: Plan | null;
@@ -52,7 +55,19 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
   const lineas = useMemo(() => lineasPlan.map((l, i) => ({ ...l, id: l.id ?? -(i + 1) })), [lineasPlan]);
   const indiceDe = (linea: Linea) => (linea.id < 0 ? -linea.id - 1 : lineasPlan.findIndex((l) => l.id === linea.id));
 
-  const cambiarLineas = (nuevas: Linea[]) => onChange?.({ ...value, [CAMPOS_PLAN.lineas]: nuevas });
+  const seccionesPlan: SeccionPlan[] = value?.[CAMPOS_PLAN.secciones] ?? [];
+
+  // Junto con las prestaciones se actualizan los registros de las secciones: las nuevas (o sin registro) se agregan
+  // y las que quedan vacías se quitan; el servidor borra las quitadas al guardar. `base` son las secciones y
+  // prestaciones de partida (al renombrar, ya con el nombre nuevo).
+  const cambiarLineas = (nuevas: Linea[], base = { secciones: seccionesPlan, lineas: lineasPlan }) => {
+    const { crear, borrar } = cambiosDeSecciones(base.secciones, base.lineas, nuevas);
+    onChange?.({
+      ...value,
+      [CAMPOS_PLAN.lineas]: nuevas,
+      [CAMPOS_PLAN.secciones]: [...base.secciones.filter((s) => !borrar.includes(s)), ...crear],
+    });
+  };
 
   const agregar = ({ prestacion, zona, caras, precio, seccion }: NuevaLinea) =>
     cambiarLineas([
@@ -88,19 +103,27 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
     cambiarLineas(lineasPlan.filter((_, j) => j !== i));
   };
 
-  const renombrarSeccion = (nombre: string, nuevo: string) =>
-    cambiarLineas(lineasPlan.map((l) => (l.seccion?.trim() === nombre ? { ...l, [CAMPOS_LINEA.seccion]: nuevo } : l)));
+  // El registro de la sección se renombra: así conserva su lugar.
+  const renombrarSeccion = (nombre: string, nuevo: string) => {
+    const renombradas = lineasPlan.map((l) => (l.seccion?.trim() === nombre ? { ...l, [CAMPOS_LINEA.seccion]: nuevo } : l));
+    const secciones = seccionesPlan.map((s) => (s.nombre === nombre ? { ...s, [CAMPOS_SECCION.nombre]: nuevo } : s));
+    cambiarLineas(renombradas, { secciones, lineas: renombradas });
+  };
   // Las prestaciones quitadas del plan las elimina el servidor al guardar.
   const eliminarSeccion = (nombre: string) => cambiarLineas(lineasPlan.filter((l) => l.seccion?.trim() !== nombre));
 
-  // Solo cambia el orden de presentación: el arreglo sigue en orden de creación, que es el que usa el dibujo.
-  const reordenar = (grupo: Linea[]) => {
+  // Solo cambia el orden de presentación y la sección: el arreglo sigue en orden de creación, que es el que usa el dibujo.
+  const reordenar = (grupo: Linea[], seccion: string | null) => {
     const posicion = new Map(grupo.map((l, i) => [l.id, i + 1]));
-    cambiarLineas(lineasPlan.map((l, j) => (posicion.has(lineas[j].id) ? { ...l, [CAMPOS_LINEA.orden]: posicion.get(lineas[j].id) } : l)));
+    cambiarLineas(
+      lineasPlan.map((l, j) =>
+        posicion.has(lineas[j].id) ? { ...l, [CAMPOS_LINEA.orden]: posicion.get(lineas[j].id), [CAMPOS_LINEA.seccion]: seccion } : l,
+      ),
+    );
   };
 
   const continuar = async (planId: number) => {
-    const [plan, respuesta] = await Promise.all([
+    const [plan, respuesta, secciones] = await Promise.all([
       api.resource(COLECCION_PLAN).get({ filterByTk: planId }),
       api.resource(COLECCION_LINEAS).list({
         filter: { [CAMPOS_LINEA.fkPlan]: planId },
@@ -108,8 +131,14 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
         paginate: false,
         sort: ['id'],
       }),
+      api.resource(COLECCION_SECCIONES).list({ filter: { [CAMPOS_SECCION.fkPlan]: planId }, paginate: false }),
     ]);
-    onChange?.({ id: planId, [CAMPOS_PLAN.mostrar]: plan?.data?.data?.[CAMPOS_PLAN.mostrar], [CAMPOS_PLAN.lineas]: respuesta?.data?.data ?? [] });
+    onChange?.({
+      id: planId,
+      [CAMPOS_PLAN.mostrar]: plan?.data?.data?.[CAMPOS_PLAN.mostrar],
+      [CAMPOS_PLAN.lineas]: respuesta?.data?.data ?? [],
+      [CAMPOS_PLAN.secciones]: secciones?.data?.data ?? [],
+    });
   };
 
   // Paciente y profesional salen de la ficha clínica; fecha y observaciones, de esta ficha dental.
@@ -124,7 +153,7 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
       // path es la ruta de datos (address incluye los nodos de diseño Grid, Row, Col).
       const ficha = form.getValuesIn(field.path.parent()) ?? {};
       await descargarPresupuesto(
-        { paciente, funcionario, fecha: ficha[CAMPOS_FICHA.fecha], observaciones: ficha[CAMPOS_FICHA.observaciones], lineas },
+        { paciente, funcionario, fecha: ficha[CAMPOS_FICHA.fecha], observaciones: ficha[CAMPOS_FICHA.observaciones], lineas, secciones: seccionesPlan },
         svgs,
       );
     } catch (error) {
@@ -152,6 +181,7 @@ export const OdontogramaPlanField: React.FC<OdontogramaPlanFieldProps> = observe
   return (
     <PlanOdontograma
       lineas={lineas}
+      secciones={seccionesPlan}
       catalogo={catalogo}
       cargandoCatalogo={cargando}
       readOnly={readOnly}

@@ -1,6 +1,7 @@
 import { App } from 'antd';
 import { useCallback } from 'react';
 import { fechaCL } from './constants';
+import { SeccionPlan } from './secciones';
 import { Linea } from './tipos';
 
 export interface DatosAtencion {
@@ -9,6 +10,7 @@ export interface DatosAtencion {
   fecha?: string | null;
   observaciones?: string | null;
   lineas: Linea[];
+  secciones?: SeccionPlan[];
 }
 
 const nombrePaciente = (p: Record<string, any> = {}) =>
@@ -21,7 +23,7 @@ const nombreFuncionario = (f: Record<string, any> = {}) =>
 export const useDescargarPresupuesto = () => {
   const { message } = App.useApp();
   return useCallback(
-    async ({ paciente, funcionario, fecha, observaciones, lineas }: DatosAtencion, svgs: SVGSVGElement[] | null) => {
+    async ({ paciente, funcionario, fecha, observaciones, lineas, secciones }: DatosAtencion, svgs: SVGSVGElement[] | null) => {
       try {
         const { generarPresupuestoPdf } = await import('./pdf');
         const { conImagen } = await generarPresupuestoPdf({
@@ -39,6 +41,7 @@ export const useDescargarPresupuesto = () => {
             seccion: l.seccion,
             orden: l.orden,
           })),
+          secciones,
           svgs,
         });
         if (!conImagen) message.warning('El PDF se generó sin una o más imágenes del odontograma.');

@@ -8,6 +8,7 @@ export const CAMPO_PLAN_SETTINGS_NAME = 'fieldSettings:odontogramaPlan';
 export const COLECCION_FICHA = 'fichaDental';
 export const COLECCION_PLAN = 'planesTratamiento';
 export const COLECCION_LINEAS = 'prestacionesPlanTratamiento';
+export const COLECCION_SECCIONES = 'seccionesPlan';
 export const COLECCION_CATALOGO = 'prestacionesDentales';
 export const COLECCION_PACIENTE = 'paciente';
 export const COLECCION_FUNCIONARIO = 'funcionarioSalud';
@@ -32,7 +33,14 @@ export const CAMPOS_FICHA_CLINICA = {
 export const CAMPOS_PLAN = {
   fkPaciente: 'FK_paciente',
   lineas: 'prestacionesAsociadas',
+  secciones: 'seccionesAsociadas',
   mostrar: 'mostrarOdontograma',
+};
+
+export const CAMPOS_SECCION = {
+  fkPlan: 'FK_planTratamiento',
+  nombre: 'nombre',
+  orden: 'orden',
 };
 
 export const CAMPOS_LINEA = {

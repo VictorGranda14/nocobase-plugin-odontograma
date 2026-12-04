@@ -32,7 +32,7 @@ export const registrarHooks = () => {
     ctx.pacienteId = paciente.id;
     ctx.rutPaciente = paciente.rutPaciente;
     ctx.ultimos = {};
-    for (const coleccion of ['fichasClinicas', 'fichaDental', 'planesTratamiento', 'prestacionesPlanTratamiento']) {
+    for (const coleccion of ['fichasClinicas', 'fichaDental', 'planesTratamiento', 'prestacionesPlanTratamiento', 'seccionesPlan']) {
       ctx.ultimos[coleccion] = await ultimoId(request, coleccion);
     }
     ctx.fichasClinicasExtra = [];
@@ -42,7 +42,7 @@ export const registrarHooks = () => {
 
   // Borra por id todo lo creado durante la prueba: destroy con `filter` en la query no filtra y borraría todo.
   test.afterEach(async ({ request }) => {
-    for (const coleccion of ['prestacionesPlanTratamiento', 'fichaDental', 'planesTratamiento', 'fichasClinicas']) {
+    for (const coleccion of ['prestacionesPlanTratamiento', 'seccionesPlan', 'fichaDental', 'planesTratamiento', 'fichasClinicas']) {
       for (const registro of await nuevas(request, coleccion)) {
         await api(request, `${coleccion}:destroy`, { params: { filterByTk: registro.id }, values: {} });
       }

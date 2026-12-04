@@ -1,9 +1,10 @@
 import { useAPIClient, useCollection, useCollectionRecordData, useCurrentPopupRecord, useRequest, withDynamicSchemaProps } from '@nocobase/client';
 import { Alert, App, Spin } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
-import { CAMPOS_FICHA, CAMPOS_LINEA, CAMPOS_PLAN, COLECCION_FICHA, COLECCION_LINEAS, COLECCION_PLAN } from './constants';
+import { CAMPOS_FICHA, CAMPOS_LINEA, CAMPOS_PLAN, CAMPOS_SECCION, COLECCION_FICHA, COLECCION_LINEAS, COLECCION_PLAN, COLECCION_SECCIONES } from './constants';
 import { ElegirPlan } from './ElegirPlan';
 import { PlanOdontograma } from './PlanOdontograma';
+import { SeccionPlan, cambiosDeSecciones } from './secciones';
 import { useDescargarPresupuesto } from './presupuesto';
 import { Linea, NuevaLinea, useCatalogo } from './tipos';
 import { etiquetaLinea } from './zonas';
@@ -60,41 +61,84 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
     { ready: !!planId, refreshDeps: [planId] },
   );
 
-  // Un grupo recién reordenado se muestra en su nuevo orden mientras se guarda, hasta que llegan las prestaciones de nuevo.
-  const [ordenPendiente, setOrdenPendiente] = useState<Map<number, number> | null>(null);
-  useEffect(() => setOrdenPendiente(null), [lineasReq.data]);
+  // Fijan el orden de las secciones del plan.
+  const seccionesReq = useRequest<{ data: SeccionPlan[] }>(
+    {
+      resource: COLECCION_SECCIONES,
+      action: 'list',
+      params: { filter: { [CAMPOS_SECCION.fkPlan]: planId }, paginate: false, sort: [CAMPOS_SECCION.orden] },
+    },
+    { ready: !!planId, refreshDeps: [planId] },
+  );
+
+  // Un grupo recién reordenado se muestra en su nuevo orden (y sección) mientras se guarda, hasta que llegan las
+  // prestaciones y las secciones de nuevo.
+  // `guardado`: ya se guardó y se pidió recargar; se quita cuando terminan de llegar las prestaciones y las secciones.
+  const [pendiente, setPendiente] = useState<{ lineas: Map<number, Partial<Linea>>; secciones: SeccionPlan[]; guardado?: boolean } | null>(null);
+  const recargando = lineasReq.loading || seccionesReq.loading;
+  useEffect(() => {
+    if (pendiente?.guardado && !recargando) setPendiente(null);
+  }, [pendiente, recargando]);
 
   // En orden de creación (por id); la tabla las agrupa por sección y ordena por zona.
   const lineas = useMemo(() => {
     const cargadas = lineasReq.data?.data ?? [];
-    return ordenPendiente ? cargadas.map((l) => (ordenPendiente.has(l.id) ? { ...l, [CAMPOS_LINEA.orden]: ordenPendiente.get(l.id) } : l)) : cargadas;
-  }, [lineasReq.data, ordenPendiente]);
+    return pendiente ? cargadas.map((l) => (pendiente.lineas.has(l.id) ? { ...l, ...pendiente.lineas.get(l.id) } : l)) : cargadas;
+  }, [lineasReq.data, pendiente]);
+  const secciones = pendiente?.secciones ?? seccionesReq.data?.data ?? [];
+
+  // No se espera la recarga: si otra recarga la reemplaza, NocoBase la cancela y su promesa nunca termina.
+  // Solo el arrastre que fijó `pendiente` lo marca como guardado: otra operación que termine antes no desbloquea la tabla.
+  const recargar = (propio?: typeof pendiente) => {
+    lineasReq.refresh();
+    seccionesReq.refresh();
+    if (propio) setPendiente((actual) => (actual === propio ? { ...actual, guardado: true } : actual));
+  };
+
+  // Crea los registros de las secciones nuevas o sin registro y borra los de las que quedaron vacías.
+  // `base` son las secciones y prestaciones de partida (al renombrar, ya con el nombre nuevo).
+  const guardarSecciones = (despues: Partial<Linea>[], base = { secciones, lineas }) => {
+    const { crear, borrar } = cambiosDeSecciones(base.secciones, base.lineas, despues);
+    return {
+      secciones: [...base.secciones.filter((s) => !borrar.includes(s)), ...crear],
+      peticiones: [
+        ...crear.map((s) => api.resource(COLECCION_SECCIONES).create({ values: { ...s, [CAMPOS_SECCION.fkPlan]: planId } })),
+        // Un registro recién calculado aún no tiene id: sin filterByTk, NocoBase aplicaría la acción a todas las filas.
+        ...borrar.filter((s) => s.id != null).map((s) => api.resource(COLECCION_SECCIONES).destroy({ filterByTk: s.id })),
+      ],
+    };
+  };
 
   const ejecutar = async (accion: () => Promise<unknown>, exito?: string) => {
     try {
       await accion();
       if (exito) message.success(exito);
-      lineasReq.refresh();
     } catch (error) {
       // El cliente de NocoBase ya notifica los errores de la API (permisos, validación…).
       console.error('[odontograma]', error);
+    } finally {
+      // Aunque falle una de varias peticiones, otras pudieron guardarse: se muestra lo que quedó guardado.
+      recargar();
     }
   };
 
   const agregar = ({ prestacion, zona, caras, precio, seccion }: NuevaLinea) =>
     ejecutar(
       () =>
-        api.resource(COLECCION_LINEAS).create({
-          values: {
-            [CAMPOS_LINEA.fkPlan]: planId,
-            [CAMPOS_LINEA.fkPrestacion]: prestacion.id,
-            [CAMPOS_LINEA.zona]: zona,
-            [CAMPOS_LINEA.caras]: caras,
-            [CAMPOS_LINEA.precio]: precio,
-            [CAMPOS_LINEA.estado]: 'planificado',
-            [CAMPOS_LINEA.seccion]: seccion,
-          },
-        }),
+        Promise.all([
+          api.resource(COLECCION_LINEAS).create({
+            values: {
+              [CAMPOS_LINEA.fkPlan]: planId,
+              [CAMPOS_LINEA.fkPrestacion]: prestacion.id,
+              [CAMPOS_LINEA.zona]: zona,
+              [CAMPOS_LINEA.caras]: caras,
+              [CAMPOS_LINEA.precio]: precio,
+              [CAMPOS_LINEA.estado]: 'planificado',
+              [CAMPOS_LINEA.seccion]: seccion,
+            },
+          }),
+          ...guardarSecciones([...lineas, { [CAMPOS_LINEA.seccion]: seccion }]).peticiones,
+        ]),
       `${prestacion.nombrePrestacion} agregada en ${etiquetaLinea({ zona, caras }).toLowerCase()}`,
     );
 
@@ -112,30 +156,59 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
     );
   };
 
-  const eliminar = (linea: Linea) => ejecutar(() => api.resource(COLECCION_LINEAS).destroy({ filterByTk: linea.id }));
+  const eliminar = (linea: Linea) =>
+    ejecutar(() =>
+      Promise.all([
+        api.resource(COLECCION_LINEAS).destroy({ filterByTk: linea.id }),
+        ...guardarSecciones(lineas.filter((l) => l.id !== linea.id)).peticiones,
+      ]),
+    );
 
   // Las secciones son texto en cada prestación: se cambian una a una, y se borran siempre por id.
   const deSeccion = (nombre: string) => lineas.filter((l) => l.seccion?.trim() === nombre);
-  const renombrarSeccion = (nombre: string, nuevo: string) =>
-    ejecutar(() =>
-      Promise.all(deSeccion(nombre).map((l) => api.resource(COLECCION_LINEAS).update({ filterByTk: l.id, values: { [CAMPOS_LINEA.seccion]: nuevo } }))),
+  // El registro de la sección se renombra: así conserva su lugar.
+  const renombrarSeccion = (nombre: string, nuevo: string) => {
+    const renombradas = {
+      secciones: secciones.map((s) => (s.nombre === nombre ? { ...s, nombre: nuevo } : s)),
+      lineas: lineas.map((l) => (l.seccion?.trim() === nombre ? { ...l, [CAMPOS_LINEA.seccion]: nuevo } : l)),
+    };
+    return ejecutar(() =>
+      Promise.all([
+        ...deSeccion(nombre).map((l) => api.resource(COLECCION_LINEAS).update({ filterByTk: l.id, values: { [CAMPOS_LINEA.seccion]: nuevo } })),
+        // Si la sección quedó con dos registros, se renombra el que se conserva (el de menor orden); el otro se borra.
+        ...secciones
+          .filter((s) => s.nombre === nombre && s.id != null)
+          .sort((a, b) => Number(a.orden) - Number(b.orden))
+          .slice(0, 1)
+          .map((s) => api.resource(COLECCION_SECCIONES).update({ filterByTk: s.id, values: { [CAMPOS_SECCION.nombre]: nuevo } })),
+        ...guardarSecciones(renombradas.lineas, renombradas).peticiones,
+      ]),
     );
+  };
   const eliminarSeccion = (nombre: string) =>
-    ejecutar(() => Promise.all(deSeccion(nombre).map((l) => api.resource(COLECCION_LINEAS).destroy({ filterByTk: l.id }))));
-
-  // El orden manual numera de nuevo todo el grupo (1, 2, 3…), pero solo guarda las que cambian.
-  // Cuando terminan todos los guardados, hayan fallado o no, se recargan para mostrar el orden que quedó guardado.
-  const reordenar = async (grupo: Linea[]) => {
-    const orden = new Map(grupo.map((l, i) => [l.id, i + 1]));
-    setOrdenPendiente(orden);
-    const resultados = await Promise.allSettled(
-      grupo
-        .filter((l) => l.orden !== orden.get(l.id))
-        .map((l) => api.resource(COLECCION_LINEAS).update({ filterByTk: l.id, values: { [CAMPOS_LINEA.orden]: orden.get(l.id) } })),
+    ejecutar(() =>
+      Promise.all([
+        ...deSeccion(nombre).map((l) => api.resource(COLECCION_LINEAS).destroy({ filterByTk: l.id })),
+        ...guardarSecciones(lineas.filter((l) => l.seccion?.trim() !== nombre)).peticiones,
+      ]),
     );
+
+  // El orden manual numera de nuevo todo el grupo (1, 2, 3…) y le pone su sección, pero solo guarda las que cambian.
+  // Cuando terminan todos los guardados, hayan fallado o no, se recargan para mostrar lo que quedó guardado.
+  const reordenar = async (grupo: Linea[], seccion: string | null) => {
+    const valores = new Map(grupo.map((l, i) => [l.id, { [CAMPOS_LINEA.orden]: i + 1, [CAMPOS_LINEA.seccion]: seccion }]));
+    const cambiosSecciones = guardarSecciones(lineas.map((l) => (valores.has(l.id) ? { ...l, ...valores.get(l.id) } : l)));
+    const propio = { lineas: valores, secciones: cambiosSecciones.secciones };
+    setPendiente(propio);
+    const resultados = await Promise.allSettled([
+      ...grupo
+        .filter((l, i) => l.orden !== i + 1 || (l.seccion?.trim() || null) !== seccion)
+        .map((l) => api.resource(COLECCION_LINEAS).update({ filterByTk: l.id, values: valores.get(l.id) })),
+      ...cambiosSecciones.peticiones,
+    ]);
     // El cliente de NocoBase ya notifica los errores de la API (permisos, validación…).
     resultados.forEach((r) => r.status === 'rejected' && console.error('[odontograma]', r.reason));
-    lineasReq.refresh();
+    recargar(propio);
   };
 
   const asociarPlan = async (id: number) => {
@@ -167,6 +240,7 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
         fecha: ficha?.[CAMPOS_FICHA.fecha],
         observaciones: ficha?.[CAMPOS_FICHA.observaciones],
         lineas,
+        secciones,
       },
       svgs,
     );
@@ -201,10 +275,12 @@ const OdontogramaBlockBase: React.FC<OdontogramaBlockProps> = ({ readOnly = fals
   return (
     <PlanOdontograma
       lineas={lineas}
+      secciones={secciones}
       catalogo={catalogo}
       cargandoCatalogo={cargandoCatalogo}
-      // Mientras se guarda un orden la tabla queda «cargando», y antd no deja arrastrar en ella.
-      cargandoLineas={lineasReq.loading || ordenPendiente !== null}
+      // Mientras se guarda un orden, o llegan las prestaciones o las secciones, la tabla queda «cargando»: antd no deja
+      // arrastrar en ella y el menú de las secciones se desactiva.
+      cargandoLineas={recargando || pendiente !== null}
       readOnly={readOnly}
       mostrar={ficha[CAMPOS_FICHA.plan]?.[CAMPOS_PLAN.mostrar] !== false}
       onCambiarMostrar={cambiarMostrar}

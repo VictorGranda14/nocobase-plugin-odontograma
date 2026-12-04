@@ -4,7 +4,7 @@ import autoTable, { RowInput } from 'jspdf-autotable';
 import franjaUrl from './assets/franja.png';
 import logoUrl from './assets/logo.png';
 import { ESTADOS, Estado, PDF_CIUDAD, PDF_NOTA_TOTAL, PDF_NOTA_VALIDEZ, PDF_TITULO, clp } from './constants';
-import { SIN_SECCION, agruparPorSeccion } from './secciones';
+import { SIN_SECCION, SeccionPlan, agruparPorSeccion } from './secciones';
 import { etiquetaLinea } from './zonas';
 
 export interface LineaPresupuesto {
@@ -24,6 +24,7 @@ export interface DatosPresupuesto {
   fechaAtencion?: string;
   observaciones?: string;
   lineas: LineaPresupuesto[];
+  secciones?: SeccionPlan[]; // fijan el orden de las secciones
   // Un odontograma por dentición, en orden; null si el dibujo está oculto y el PDF va sin él.
   svgs: SVGSVGElement[] | null;
 }
@@ -114,8 +115,8 @@ const sanear = (texto: string) => texto.replace(/[^0-9A-Za-z-]+/g, '');
 const filaLinea = (l: LineaPresupuesto) => [etiquetaLinea(l), l.prestacion, ESTADOS[l.estado]?.etiqueta ?? l.estado, clp(l.precio)];
 
 // Igual que la tabla de la pantalla: sin secciones, una lista por zona; con secciones, cada una con su título y subtotal.
-function filasDelDetalle(lineas: LineaPresupuesto[]): RowInput[] {
-  const grupos = agruparPorSeccion(lineas);
+function filasDelDetalle(lineas: LineaPresupuesto[], secciones: SeccionPlan[] = []): RowInput[] {
+  const grupos = agruparPorSeccion(lineas, secciones);
   if (grupos.every((g) => g.nombre === null)) return (grupos[0]?.lineas ?? []).map(filaLinea);
   return grupos.flatMap((grupo) => [
     [{ content: grupo.nombre ?? SIN_SECCION, colSpan: 4, styles: { fontStyle: 'bold', fillColor: COLOR_SECCION } }],
@@ -216,7 +217,7 @@ export async function generarPresupuestoPdf(datos: DatosPresupuesto): Promise<Re
     startY: y - SUBIDA_BLOQUE,
     margin: { top: MARGEN_SUPERIOR, left: MARGEN_IZQUIERDO, right: MARGEN_DERECHO, bottom: MARGEN_INFERIOR },
     head: [['Zona', 'Prestación', 'Estado', 'Precio']],
-    body: filasDelDetalle(datos.lineas),
+    body: filasDelDetalle(datos.lineas, datos.secciones),
     foot: [
       ['', '', 'Planificado', clp(planificado)],
       ['', '', 'Realizado', clp(realizado)],
